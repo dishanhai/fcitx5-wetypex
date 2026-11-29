@@ -1,3 +1,4 @@
+#include "../common/input_field.hpp"
 #include "../common/appearance.hpp"
 #include "../common/qt_helpers.hpp"
 #include "original_windows.hpp"
@@ -24,7 +25,7 @@
 #include <QLocalSocket>
 #include <QMessageBox>
 #include <QMovie>
-#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QProgressBar>
@@ -212,24 +213,43 @@ static QJsonObject hotwordRequest(const QString &operation,
   return engineControl(request, error);
 }
 
-static bool editHotword(QWidget *owner, const QJsonObject &existing = {}) {
+static wetype::InputField::Theme fieldTheme(int mode) {
+  using Theme = wetype::InputField::Theme;
+  return mode == 2 ? Theme::Dark : mode == 1 ? Theme::Light : Theme::System;
+}
+
+static bool editHotword(QWidget *owner, int themeMode, const QJsonObject &existing = {}) {
   QDialog dialog(owner, Qt::Dialog | Qt::FramelessWindowHint);
   dialog.setModal(true);
   dialog.setObjectName("windowSurface");
-  dialog.setFixedSize(430, 285);
+  dialog.setFixedWidth(430);
   auto *layout = new QVBoxLayout(&dialog);
   layout->setContentsMargins(22, 16, 22, 20);
+  layout->setSizeConstraint(QLayout::SetFixedSize);
   auto *title = new QLabel(existing.isEmpty() ? "添加常用语" : "编辑常用语");
   title->setObjectName("pageHeading");
   title->setAlignment(Qt::AlignCenter);
   layout->addWidget(title);
-  layout->addWidget(new QLabel("常用语内容"));
-  auto *words = new QPlainTextEdit(existing.value("words").toString());
-  words->setFixedHeight(92);
-  layout->addWidget(words);
-  layout->addWidget(new QLabel("输入码（汉字、拼音或首字母）"));
-  auto *key = new QLineEdit(existing.value("key").toString());
-  layout->addWidget(key);
+  auto *wordsLabel = new QLabel("常用语内容");
+  auto *wordsField = new wetype::InputField(wetype::InputField::Kind::Multiline);
+  wordsField->setTheme(fieldTheme(themeMode));
+  auto *words = wordsField->textEdit();
+  words->setPlainText(existing.value("words").toString());
+  wordsLabel->setBuddy(words);
+  layout->addWidget(wordsLabel);
+  layout->addWidget(wordsField);
+  auto *keyLabel = new QLabel("输入码（汉字、拼音或首字母）");
+  auto *keyField = new wetype::InputField;
+  keyField->setTheme(fieldTheme(themeMode));
+  auto *key = keyField->lineEdit();
+  key->setText(existing.value("key").toString());
+  keyLabel->setBuddy(key);
+  layout->addWidget(keyLabel);
+  layout->addWidget(keyField);
+  QObject::connect(words, &QTextEdit::textChanged, wordsField,
+                   [wordsField] { wordsField->setError(false); });
+  QObject::connect(key, &QLineEdit::textChanged, keyField,
+                   [keyField] { keyField->setError(false); });
   auto *buttons = new QHBoxLayout;
   buttons->addStretch();
   auto *cancel = new QPushButton("取消"), *save = greenButton("保存");
@@ -242,6 +262,9 @@ static bool editHotword(QWidget *owner, const QJsonObject &existing = {}) {
     const auto shortcut = key->text().trimmed();
     if (text.isEmpty() || shortcut.isEmpty()) {
       QMessageBox::warning(&dialog, "常用语", "内容和输入码不能为空");
+      wordsField->setError(text.isEmpty());
+      keyField->setError(shortcut.isEmpty());
+      (text.isEmpty() ? static_cast<QWidget *>(words) : key)->setFocus();
       return;
     }
     QString error;
@@ -1079,6 +1102,9 @@ int main(int argc, char **argv) {
   const auto args = app.arguments();
   const auto settings = readSettings();
   const auto appearance = readAppearance();
+  int themeMode = appearance.value("UseDarkTheme", "True") == "True" ? 0
+                  : appearance.value("Theme").contains("dark")       ? 2
+                                                                     : 1;
   app.setStyleSheet(R"(
     * { font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:14px; color:#202124; }
     QWidget#windowSurface,QWidget#contentPage,QScrollArea#pageScroll,QScrollArea#pageScroll>QWidget>QWidget { background:#f7f7f7; }
@@ -1103,7 +1129,7 @@ int main(int argc, char **argv) {
     QRadioButton::indicator:unchecked { background:white; border:1px solid #cfd1d2; border-radius:9px; }
     QCheckBox::indicator:checked { background:#23c891; border:1px solid #23c891; border-radius:3px; }
     QCheckBox::indicator:unchecked { background:white; border:1px solid #cfd1d2; border-radius:3px; }
-    QComboBox,QSpinBox { min-height:25px; padding:0 8px; border:0; background:transparent; color:#777; }
+    QComboBox { min-height:25px; padding:0 8px; border:0; background:transparent; color:#777; }
     QComboBox QAbstractItemView { background:#fff; color:#202124; }
     QPushButton { min-height:26px; padding:0 14px; background:white; border:1px solid #d9d9d9; border-radius:4px; }
     QPushButton:hover { border-color:#23c891; }
@@ -1537,6 +1563,12 @@ int main(int argc, char **argv) {
   demoLayout->addWidget(new QLabel(
       "添加文字到「常用语」后，输入前 3 个字或其拼音首字母即可使用"));
   commonLayout->addWidget(demo);
+  auto *phraseSearch = new wetype::InputField(wetype::InputField::Kind::Search);
+  phraseSearch->setTheme(fieldTheme(themeMode));
+  auto *search = phraseSearch->lineEdit();
+  search->setPlaceholderText("搜索常用语");
+  search->setAccessibleName(search->placeholderText());
+  commonLayout->addWidget(phraseSearch);
   auto *phraseList = new QListWidget;
   phraseList->setFrameShape(QFrame::NoFrame);
   phraseList->setAlternatingRowColors(false);
@@ -1554,7 +1586,26 @@ int main(int argc, char **argv) {
   phraseButtons->addWidget(addPhrase);
   commonLayout->addLayout(phraseButtons);
   commonLayout->addWidget(phraseList, 1);
-  auto reloadPhrases = [phraseList, editPhrase, deletePhrase] {
+  auto updatePhraseActions = [=] {
+    auto *current = phraseList->currentItem();
+    const bool canEdit = current && !current->isHidden() &&
+                         current->data(Qt::UserRole).isValid();
+    editPhrase->setEnabled(canEdit);
+    deletePhrase->setEnabled(canEdit);
+  };
+  auto filterPhrases = [=] {
+    const auto query = search->text().trimmed();
+    for (int i = 0; i < phraseList->count(); ++i) {
+      auto *item = phraseList->item(i);
+      item->setHidden(item->data(Qt::UserRole).isValid() &&
+                      !item->text().contains(query, Qt::CaseInsensitive));
+    }
+    updatePhraseActions();
+  };
+  QObject::connect(search, &QLineEdit::textChanged, phraseList, filterPhrases);
+  QObject::connect(phraseList, &QListWidget::currentItemChanged, phraseList,
+                   updatePhraseActions);
+  auto reloadPhrases = [=] {
     QString error;
     const auto result = hotwordRequest("hotword_list", {}, &error);
     phraseList->clear();
@@ -1571,15 +1622,16 @@ int main(int argc, char **argv) {
     phraseList->setVisible(hasItems);
     editPhrase->setVisible(hasItems);
     deletePhrase->setVisible(hasItems);
+    filterPhrases();
   };
   QObject::connect(addPhrase, &QPushButton::clicked, [&, reloadPhrases] {
-    if (editHotword(&window))
+    if (editHotword(&window, themeMode))
       reloadPhrases();
   });
   QObject::connect(editPhrase, &QPushButton::clicked, [&, reloadPhrases] {
     if (auto *current = phraseList->currentItem();
-        current &&
-        editHotword(&window, current->data(Qt::UserRole).toJsonObject()))
+        current && editPhrase->isEnabled() &&
+        editHotword(&window, themeMode, current->data(Qt::UserRole).toJsonObject()))
       reloadPhrases();
   });
   QObject::connect(deletePhrase, &QPushButton::clicked, [&, reloadPhrases] {
@@ -1602,7 +1654,8 @@ int main(int argc, char **argv) {
   QObject::connect(
       phraseList, &QListWidget::itemDoubleClicked,
       [&, reloadPhrases](QListWidgetItem *item) {
-        if (editHotword(&window, item->data(Qt::UserRole).toJsonObject()))
+        if (item->data(Qt::UserRole).isValid() &&
+            editHotword(&window, themeMode, item->data(Qt::UserRole).toJsonObject()))
           reloadPhrases();
       });
   reloadPhrases();
@@ -1662,9 +1715,6 @@ int main(int argc, char **argv) {
   visual.body->addWidget(sliderCard);
   auto *theme = new QComboBox;
   theme->addItems({"跟随系统", "浅色", "深色"});
-  int themeMode = appearance.value("UseDarkTheme", "True") == "True" ? 0
-                  : appearance.value("Theme").contains("dark")       ? 2
-                                                                     : 1;
   theme->setCurrentIndex(themeMode);
   visual.body->addWidget(rowsCard({row("主题模式", {}, theme, 48)}));
   auto *preeditPosition = new QComboBox;
@@ -1688,11 +1738,15 @@ int main(int argc, char **argv) {
   visual.body->addWidget(
       rowsCard({row("候选序号样式", "微信风格：1输入；Fcitx 默认：1. 输入",
                     labelStyle, 64)}));
-  auto *pageSize = new QSpinBox;
+  auto *pageSizeField = new wetype::InputField(wetype::InputField::Kind::Integer);
+  pageSizeField->setTheme(fieldTheme(themeMode));
+  auto *pageSize = pageSizeField->spinBox();
+  pageSize->setAccessibleName("每页候选数");
+  pageSizeField->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
   pageSize->setRange(3, 9);
   pageSize->setValue(settings.value("page_size").toInt(5));
   visual.body->addWidget(rowsCard(
-      {row("每页候选数", "默认 5 项，可设置为 3–9 项", pageSize, 64)}));
+      {row("每页候选数", "默认 5 项，可设置为 3–9 项", pageSizeField, 64)}));
   auto updatePreview = [=] {
     const QStringList words{"输入", "输入法", "诗心", "为新", "唯心",
                             "维新", "威信", "微新", "惟心"};
@@ -1740,9 +1794,13 @@ int main(int argc, char **argv) {
       applySize();
   });
   QObject::connect(
-      theme, qOverload<int>(&QComboBox::currentIndexChanged), [=](int index) {
-        if (applyClassicTheme(index, std::nullopt, true, appearanceStatus))
+      theme, qOverload<int>(&QComboBox::currentIndexChanged), [=, &themeMode](int index) {
+        if (applyClassicTheme(index, std::nullopt, true, appearanceStatus)) {
+          themeMode = index;
+          phraseSearch->setTheme(fieldTheme(index));
+          pageSizeField->setTheme(fieldTheme(index));
           writeSetting("theme_mode", index);
+        }
       });
   pages->addWidget(visual.widget);
 

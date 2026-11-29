@@ -55,8 +55,13 @@ if(NOT WETYPE_QT_PACKAGE)
 endif()
 set(QT_DEFAULT_MAJOR_VERSION ${WETYPE_UI_QT_MAJOR})
 message(STATUS "WeTypeX UI toolkit: ${WETYPE_QT_PACKAGE}")
+add_library(wetypex-input-fields OBJECT
+  src/common/input_field.cpp
+  data/icons/input/input.qrc)
+set_target_properties(wetypex-input-fields PROPERTIES AUTORCC TRUE)
+target_link_libraries(wetypex-input-fields PUBLIC ${WETYPE_QT_PACKAGE}::Widgets)
 add_executable(fcitx5-wetypex-ai-viewer src/ai/main.cpp)
-target_link_libraries(fcitx5-wetypex-ai-viewer PRIVATE ${WETYPE_QT_PACKAGE}::Widgets ${WETYPE_QT_PACKAGE}::Network ${WETYPE_QT_PACKAGE}::WebEngineWidgets)
+target_link_libraries(fcitx5-wetypex-ai-viewer PRIVATE wetypex-input-fields ${WETYPE_QT_PACKAGE}::Network ${WETYPE_QT_PACKAGE}::WebEngineWidgets)
 target_compile_definitions(fcitx5-wetypex-ai-viewer PRIVATE
   WETYPE_AI_HELPER="${CMAKE_INSTALL_FULL_BINDIR}/fcitx5-wetypex-ai")
 add_executable(fcitx5-wetypex-transfer src/transfer/main.cpp)
@@ -86,7 +91,7 @@ if(NOT WETYPE_LAYER_SHELL STREQUAL "OFF")
   endif()
 endif()
 add_executable(fcitx5-wetypex-settings src/settings/main.cpp)
-target_link_libraries(fcitx5-wetypex-settings PRIVATE ${WETYPE_QT_PACKAGE}::Widgets ${WETYPE_QT_PACKAGE}::DBus ${WETYPE_QT_PACKAGE}::Network ${WETYPE_QT_PACKAGE}::Svg)
+target_link_libraries(fcitx5-wetypex-settings PRIVATE wetypex-input-fields ${WETYPE_QT_PACKAGE}::DBus ${WETYPE_QT_PACKAGE}::Network ${WETYPE_QT_PACKAGE}::Svg)
 target_link_libraries(fcitx5-wetypex-settings PRIVATE Fcitx5Qt${WETYPE_UI_QT_MAJOR}::WidgetsAddons Fcitx5::Utils)
 target_compile_definitions(fcitx5-wetypex-settings PRIVATE
   WETYPE_ACCOUNT_TOOL="${CMAKE_INSTALL_FULL_BINDIR}/fcitx5-wetypex-account"

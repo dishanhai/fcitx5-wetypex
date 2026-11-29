@@ -1,3 +1,4 @@
+#include "../common/input_field.hpp"
 #include "../common/qt_helpers.hpp"
 #include <QApplication>
 #include <QByteArray>
@@ -217,26 +218,17 @@ public:
     polishRow->addWidget(polish_);
     polishRow->addStretch();
     composerLayout->addLayout(polishRow);
-    auto *inputShell = new QWidget;
-    inputShell->setObjectName(QStringLiteral("inputShell"));
-    inputShell->setFixedHeight(38);
-    auto *inputLayout = new QHBoxLayout(inputShell);
-    inputLayout->setContentsMargins(12, 0, 9, 0);
-    inputLayout->setSpacing(8);
-    input_ = new QLineEdit;
+    auto *inputField = new wetype::InputField;
+    input_ = inputField->lineEdit();
     input_->setPlaceholderText(QStringLiteral("输入问题，获取 AI 回答"));
-    input_->setFrame(false);
+    input_->setAccessibleName(input_->placeholderText());
+    inputField->enableClearButton();
     send_ = new QPushButton;
-    send_->setObjectName(QStringLiteral("sendButton"));
-    send_->setFixedSize(22, 22);
-    send_->setIcon(QIcon(asset("ai-send.svg")));
-    send_->setIconSize(QSize(22, 22));
-    send_->setCursor(Qt::PointingHandCursor);
-    send_->setFocusPolicy(Qt::NoFocus);
+    send_->setIcon(QIcon(QStringLiteral(":/wetypex/input/send.svg")));
+    send_->setAccessibleName(QStringLiteral("发送"));
     send_->setEnabled(false);
-    inputLayout->addWidget(input_, 1);
-    inputLayout->addWidget(send_);
-    composerLayout->addWidget(inputShell);
+    inputField->addAction(send_);
+    composerLayout->addWidget(inputField);
     root->addWidget(composer);
 
     setStyleSheet(QStringLiteral(R"(
@@ -252,14 +244,6 @@ public:
                 border-radius: 6px; padding: 0 9px; font-size: 11px; }
       #polish:hover { background: #f4f4f4; }
       #polish:disabled { color: #aaa; background: #f6f6f6; }
-      #inputShell { background: #fff; border: 1px solid #e3e6e8;
-                    border-radius: 14px; }
-      #sendButton { border: 0; border-radius: 11px; background: #23c891; padding: 0; }
-      #sendButton:hover { background: #1fbd88; }
-      #sendButton:disabled { background: #a5e0ca; }
-      QLineEdit { background: transparent; color: #222; font-size: 11px;
-                  selection-background-color: #23c891; }
-      QLineEdit:disabled { color: #999; }
     )"));
 
     connect(close, &QPushButton::clicked, this, &QWidget::close);
